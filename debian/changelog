@@ -1,3 +1,10 @@
+disable-tracker (0.2.3-1) resolute; urgency=medium
+
+  * Read VERSION from the installed doc directory.
+  * Publish to ppa:alanjmrt94/ubuntu-tools.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Wed, 30 Dec 2026 21:00:00 -0300
+
 disable-tracker (0.2.2-1) resolute; urgency=medium
 
   * Interpolate unit names and paths in log and dry-run messages.

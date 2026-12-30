@@ -203,9 +203,14 @@ tf() {
 usage() { t usage; }
 
 read_version() {
-  local dir f
+  local dir f prefix
   dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  for f in "$dir/VERSION" "/usr/share/doc/disable-tracker/VERSION"; do
+  prefix="$(cd "$dir/.." && pwd)"
+  for f in \
+    "$dir/VERSION" \
+    "$prefix/share/doc/disable-tracker/VERSION" \
+    "/usr/share/doc/disable-tracker/VERSION"
+  do
     if [[ -r "$f" ]]; then
       tr -d '[:space:]' <"$f"
       printf '\n'

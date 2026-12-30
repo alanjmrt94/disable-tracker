@@ -15,4 +15,3 @@ Description: Disable or restore GNOME Tracker indexing
  Neutralize Tracker / LocalSearch / TinySPARQL user services and restore them later.
  .
  Default masks are per-user. --global affects every user and asks for sudo.
- Not published to the PPA yet.

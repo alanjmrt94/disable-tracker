@@ -4,7 +4,7 @@
 
 Desactiva o restaura el indexador Tracker / LocalSearch / TinySPARQL de GNOME.
 
-**Estado:** WIP. El empaquetado está preparado en local. Todavía no está publicado en el PPA. Forma parte del paraguas [ubuntu-tools](https://github.com/alanjmrt94/ubuntu-tools).
+**Versión:** 0.2.3 — publicado en el PPA de Ubuntu. Forma parte del paraguas [ubuntu-tools](https://github.com/alanjmrt94/ubuntu-tools).
 
 ## Uso
 
@@ -30,7 +30,13 @@ Man page: `man disable-tracker`.
 sudo make install
 ```
 
-El empaquetado PPA está preparado. El PPA destino es `ppa:alanjmrt94/ubuntu-tools`. Todavía no subir.
+Instalar desde el PPA:
+
+```bash
+sudo add-apt-repository ppa:alanjmrt94/ubuntu-tools
+sudo apt update
+sudo apt install disable-tracker
+```
 
 ## Donaciones
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 — 2026-12-30
+
+- `--version` también lee `VERSION` desde `$prefix/share/doc/disable-tracker/VERSION`.
+- Publicado en el PPA `ubuntu-tools`.
+
 ## 0.2.2 — 2026-12-30
 
 - Los logs y el dry-run interpolan nombres de units, rutas y el argumento desconocido.

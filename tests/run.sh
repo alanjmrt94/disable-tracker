@@ -45,6 +45,15 @@ pass "bash -n"
 out="$("$BIN" --version)"
 assert_eq "--version" "$out" "disable-tracker ${VERSION}"
 
+# Prefijo tipo ~/.local: el binario no tiene VERSION al lado.
+tmpdir="$(mktemp -d)"
+mkdir -p "$tmpdir/bin" "$tmpdir/share/doc/disable-tracker"
+cp "$BIN" "$tmpdir/bin/disable-tracker"
+cp "$ROOT_DIR/VERSION" "$tmpdir/share/doc/disable-tracker/VERSION"
+out="$("$tmpdir/bin/disable-tracker" --version)"
+assert_eq "--version from prefix share/doc" "$out" "disable-tracker ${VERSION}"
+rm -rf "$tmpdir"
+
 out="$("$BIN" -V)"
 assert_eq "-V" "$out" "disable-tracker ${VERSION}"
 
