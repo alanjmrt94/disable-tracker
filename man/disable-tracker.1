@@ -1,0 +1,91 @@
+.TH DISABLE-TRACKER 1 "December 2026" "disable-tracker @VERSION@" "User Commands"
+.SH NAME
+disable-tracker \- disable or restore GNOME Tracker / LocalSearch indexing
+.SH SYNOPSIS
+.B disable-tracker
+[\fIoptions\fR]
+[\fBdisable\fR|\fBrestore\fR|\fBenable\fR|\fBstatus\fR|\fBhelp\fR]
+.SH DESCRIPTION
+.B disable-tracker
+neutralizes Tracker, Tracker3, LocalSearch and TinySPARQL
+(the GNOME file indexer) for the current user.
+By default it masks user units, applies restrictive gsettings,
+stops the daemons and removes local index caches.
+.PP
+Without arguments it runs
+.BR disable
+and asks for confirmation.
+.B restore
+(alias
+.BR enable )
+returns the previous snapshot, or Ubuntu defaults if none exists,
+and also asks for confirmation.
+.SH COMMANDS
+.TP
+.B disable
+Disable the indexer. Asks for confirmation unless
+.B \-\-yes
+or
+.B \-\-dry\-run
+is given.
+.TP
+.B restore ", " enable
+Restore the indexer. Asks for confirmation unless
+.B \-\-yes
+or
+.B \-\-dry\-run
+is given.
+.TP
+.B status
+Show snapshot path and whether primary units are masked.
+.TP
+.B help
+Show help.
+.SH OPTIONS
+.TP
+.B \-\-dry\-run
+Print actions without applying them.
+.TP
+.B \-y ", " \-\-yes
+Do not ask for confirmation.
+.TP
+.B \-\-global
+Also mask units for every user. Requires
+.B sudo
+and an extra confirmation.
+.TP
+.B \-V ", " \-\-version
+Show version.
+.TP
+.B \-h ", " \-\-help
+Show help.
+.SH ENVIRONMENT
+.TP
+.B UI_LANG
+Interface language:
+.BR auto ,
+.BR es
+or
+.BR en .
+Default
+.BR auto
+(system locale).
+.B DISABLE_TRACKER_LANG
+is accepted as an alias.
+.SH FILES
+.TP
+.I ~/.local/state/disable\-tracker/pre\-disable.snapshot
+Snapshot taken before the first disable. Directory mode
+.BR 0700 ,
+file mode
+.BR 0600 .
+Honors
+.BR XDG_STATE_HOME .
+.SH NOTES
+Nautilus and GNOME Shell file search may stay empty while the indexer
+is neutralized. That is expected.
+.B \-\-global
+affects every user on the machine.
+.SH SEE ALSO
+Project documentation in
+.I /usr/share/doc/disable\-tracker/ .

@@ -1,0 +1,25 @@
+disable-tracker (0.2.2-1) resolute; urgency=medium
+
+  * Interpolate unit names and paths in log and dry-run messages.
+  * Add --version, man pages (en/es), CLI tests and PPA Makefile targets.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Wed, 30 Dec 2026 20:25:00 -0300
+
+disable-tracker (0.2.1-1) resolute; urgency=medium
+
+  * Default to user masks; --global is opt-in.
+  * Narrow pkill, file search providers, and snapshot permissions.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Tue, 29 Dec 2026 23:58:00 -0300
+
+disable-tracker (0.2.0-1) resolute; urgency=medium
+
+  * Confirm disable by default; add --yes, --dry-run and status.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Mon, 28 Dec 2026 16:00:00 -0300
+
+disable-tracker (0.1.0-1) resolute; urgency=medium
+
+  * Initial skeleton. Not for PPA upload yet.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Thu, 24 Dec 2026 12:00:00 -0300

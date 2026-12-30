@@ -1,0 +1,917 @@
+#!/usr/bin/env bash
+# disable-tracker — agresivo e idempotente
+# Neutraliza Tracker / Tracker3 / LocalSearch / TinySPARQL (GNOME file indexer).
+# Conserva keys y units antiguas aunque no existan en esta Ubuntu; las faltantes
+# se aplican cuando estén disponibles. No rompe dependencias de apps: el índice
+# queda vacío / los daemons no corren.
+#
+# Uso:
+#   disable-tracker              # desactiva (por defecto)
+#   disable-tracker disable
+#   disable-tracker restore      # vuelve al snapshot previo, o a defaults
+#   disable-tracker enable       # alias de restore
+
+set -euo pipefail
+
+readonly SCRIPT_NAME="${0##*/}"
+readonly STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/disable-tracker"
+readonly SNAPSHOT_FILE="$STATE_DIR/pre-disable.snapshot"
+
+log()  { printf '[%s] %s\n' "$SCRIPT_NAME" "$*"; }
+warn() { printf '[%s] WARN: %s\n' "$SCRIPT_NAME" "$*" >&2; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+detect_ui_lang() {
+  local pref="${UI_LANG:-${DISABLE_TRACKER_LANG:-auto}}"
+  local raw part loc=""
+  case "$pref" in
+    es|en) printf '%s\n' "$pref"; return 0 ;;
+  esac
+  for raw in "${LANGUAGE:-}" "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
+    part="${raw%%:*}"
+    part="${part%%.*}"
+    part="${part%%_*}"
+    part="${part,,}"
+    if [[ -n "$part" && "$part" != "c" && "$part" != "posix" ]]; then
+      loc="$part"
+      break
+    fi
+  done
+  if [[ -z "$loc" && -r /etc/default/locale ]]; then
+    loc="$(awk -F= '/^LANG=/{gsub(/"/, "", $2); print $2; exit}' /etc/default/locale)"
+    loc="${loc%%.*}"
+    loc="${loc%%_*}"
+    loc="${loc,,}"
+  fi
+  [[ "$loc" == "es" ]] && printf 'es\n' || printf 'en\n'
+}
+
+UI_LANG_RESOLVED="$(detect_ui_lang)"
+
+t() {
+  local key="$1"
+  if [[ "$UI_LANG_RESOLVED" == "es" ]]; then
+    case "$key" in
+      usage) cat <<EOF
+Uso: $SCRIPT_NAME [opciones] [disable|restore|enable|status|help]
+
+  (sin args) | disable   Desactiva Tracker/LocalSearch (pide confirmación).
+  restore | enable       Restaura el estado previo (pide confirmación).
+                         Si no hay snapshot, vuelve a defaults de Ubuntu.
+  status                 Muestra si el indexador está neutralizado.
+  help                   Muestra esta ayuda.
+
+Opciones:
+  --dry-run              Muestra acciones sin aplicarlas
+  -y, --yes              No pedir confirmación
+  --global               Además enmascara units para todos los usuarios (pide sudo)
+  -V, --version          Muestra la versión
+
+Idioma: UI_LANG=auto|es|en (default: auto, idioma del sistema)
+EOF
+        ;;
+      hint_yes_no) printf '[s/N]' ;;
+      yes) printf 'sí' ;;
+      no) printf 'no' ;;
+      none) printf 'ninguno' ;;
+      missing_unit) printf '(no existe)' ;;
+      status_off) printf 'estado: neutralizado' ;;
+      status_on) printf 'estado: activo o parcial' ;;
+      gs_set_fail) printf '%s' 'no se pudo setear %s %s' ;;
+      gs_reset_fail) printf '%s' 'no se pudo resetear %s %s' ;;
+      mkdir_fail) printf '%s' 'no se pudo crear %s' ;;
+      snap_saved) printf '%s' 'snapshot guardado en %s' ;;
+      snap_keep) printf '%s' 'snapshot existente; se conserva %s' ;;
+      snap_missing_neutral) printf 'el indexador ya estaba desactivado y no hay snapshot; restore usará defaults de Ubuntu' ;;
+      localsearch_fail) printf 'localsearch reset falló (¿servicio ya masked?)' ;;
+      localsearch_ok) printf 'localsearch reset OK (o omitido)' ;;
+      tracker3_reset) printf 'tracker3 reset intentado' ;;
+      tracker_reset) printf 'tracker reset intentado' ;;
+      unsafe_cache) printf '%s' 'se omite ruta de caché insegura: %s' ;;
+      removed) printf '%s' 'eliminado %s' ;;
+      dry_disable) printf 'dry-run: se desactivaría Tracker/LocalSearch/TinySPARQL' ;;
+      dry_gs) printf 'dry-run: gsettings disable + search providers' ;;
+      dry_stop) printf '%s' 'dry-run: systemctl --user stop/disable %s' ;;
+      dry_pkill) printf 'dry-run: pkill tracker/localsearch/tinysparql del usuario' ;;
+      dry_reset) printf 'dry-run: reset de índices' ;;
+      dry_mask) printf '%s' 'dry-run: mask --user %s' ;;
+      dry_mask_global) printf '%s' 'dry-run: mask --global %s (todos los usuarios)' ;;
+      need_sudo_global) printf 'hace falta sudo para mask --global' ;;
+      sudo_no_tty) printf 'sudo --global omitido: no hay TTY y sudo -n no está disponible' ;;
+      confirm_global) printf 'Esto enmascara units de Tracker para TODOS los usuarios. ¿Continuar?' ;;
+      dry_wipe) printf 'dry-run: rm -rf caches tracker/localsearch/tinysparql' ;;
+      confirm_disable) printf 'Esto desactiva el indexador de archivos de GNOME. ¿Continuar?' ;;
+      cancelled) printf 'cancelado' ;;
+      disable_done) printf 'listo. Tracker/LocalSearch/TinySPARQL neutralizados (agresivo).' ;;
+      disable_note) printf 'Nota: Nautilus/GNOME Shell search de archivos puede quedar vacío; es esperado.' ;;
+      revert_hint) printf '%s' 'Para revertir: %s restore' ;;
+      snap_bad_key) printf '%s' 'snapshot: se ignora clave no permitida %s %s' ;;
+      snap_bad_unit) printf '%s' 'snapshot: se ignora unit no permitida %s' ;;
+      confirm_restore) printf 'Esto restaura Tracker/LocalSearch (unmask y gsettings). ¿Continuar?' ;;
+      restoring) printf '%s' 'restaurando snapshot %s' ;;
+      no_snapshot) printf 'no hay snapshot; se restauran defaults de Ubuntu' ;;
+      restore_done) printf 'listo. Indexador restaurado.' ;;
+      restore_note) printf 'Nota: los índices se regeneran solos; la búsqueda de archivos puede tardar en volver.' ;;
+      unknown) printf '%s' 'comando desconocido: %s' ;;
+      dry_restore) printf 'dry-run: se restauraría el indexador' ;;
+      dry_restore_snap) printf '%s' 'dry-run: restaurar snapshot %s (solo claves/units permitidas)' ;;
+      dry_restore_defaults) printf 'dry-run: sin snapshot; defaults de Ubuntu + unmask' ;;
+      *) printf '%s' "$key" ;;
+    esac
+  else
+    case "$key" in
+      usage) cat <<EOF
+Usage: $SCRIPT_NAME [options] [disable|restore|enable|status|help]
+
+  (no args) | disable    Disable Tracker/LocalSearch (asks for confirmation).
+  restore | enable       Restore the state before the first disable
+                         (asks for confirmation). If there is no snapshot,
+                         restore Ubuntu defaults.
+  status                 Show whether the indexer is neutralized.
+  help                   Show this help.
+
+Options:
+  --dry-run              Show actions without applying them
+  -y, --yes              Do not ask for confirmation
+  --global               Also mask units for every user (asks for sudo)
+  -V, --version          Show version
+
+Language: UI_LANG=auto|es|en (default: auto, system language)
+EOF
+        ;;
+      hint_yes_no) printf '[y/N]' ;;
+      yes) printf 'yes' ;;
+      no) printf 'no' ;;
+      none) printf 'none' ;;
+      missing_unit) printf '(does not exist)' ;;
+      status_off) printf 'status: neutralized' ;;
+      status_on) printf 'status: active or partial' ;;
+      gs_set_fail) printf '%s' 'could not set %s %s' ;;
+      gs_reset_fail) printf '%s' 'could not reset %s %s' ;;
+      mkdir_fail) printf '%s' 'could not create %s' ;;
+      snap_saved) printf '%s' 'snapshot saved to %s' ;;
+      snap_keep) printf '%s' 'existing snapshot kept: %s' ;;
+      snap_missing_neutral) printf 'the indexer was already disabled and there is no snapshot; restore will use Ubuntu defaults' ;;
+      localsearch_fail) printf 'localsearch reset failed (service already masked?)' ;;
+      localsearch_ok) printf 'localsearch reset OK (or skipped)' ;;
+      tracker3_reset) printf 'tracker3 reset attempted' ;;
+      tracker_reset) printf 'tracker reset attempted' ;;
+      unsafe_cache) printf '%s' 'skipping unsafe cache path: %s' ;;
+      removed) printf '%s' 'removed %s' ;;
+      dry_disable) printf 'dry-run: would disable Tracker/LocalSearch/TinySPARQL' ;;
+      dry_gs) printf 'dry-run: gsettings disable + search providers' ;;
+      dry_stop) printf '%s' 'dry-run: systemctl --user stop/disable %s' ;;
+      dry_pkill) printf 'dry-run: pkill user tracker/localsearch/tinysparql' ;;
+      dry_reset) printf 'dry-run: reset indexes' ;;
+      dry_mask) printf '%s' 'dry-run: mask --user %s' ;;
+      dry_mask_global) printf '%s' 'dry-run: mask --global %s (every user)' ;;
+      need_sudo_global) printf 'sudo is required for mask --global' ;;
+      sudo_no_tty) printf 'skipped sudo --global: no TTY and sudo -n is unavailable' ;;
+      confirm_global) printf 'This masks Tracker units for EVERY user. Continue?' ;;
+      dry_wipe) printf 'dry-run: rm -rf tracker/localsearch/tinysparql caches' ;;
+      confirm_disable) printf 'This disables the GNOME file indexer. Continue?' ;;
+      cancelled) printf 'cancelled' ;;
+      disable_done) printf 'done. Tracker/LocalSearch/TinySPARQL neutralized (aggressive).' ;;
+      disable_note) printf 'Note: Nautilus/GNOME Shell file search may stay empty; that is expected.' ;;
+      revert_hint) printf '%s' 'To revert: %s restore' ;;
+      snap_bad_key) printf '%s' 'snapshot: ignoring disallowed key %s %s' ;;
+      snap_bad_unit) printf '%s' 'snapshot: ignoring disallowed unit %s' ;;
+      confirm_restore) printf 'This restores Tracker/LocalSearch (unmask and gsettings). Continue?' ;;
+      restoring) printf '%s' 'restoring snapshot %s' ;;
+      no_snapshot) printf 'no snapshot; restoring Ubuntu defaults' ;;
+      restore_done) printf 'done. Indexer restored.' ;;
+      restore_note) printf 'Note: indexes rebuild themselves; file search may take a while to return.' ;;
+      unknown) printf '%s' 'unknown command: %s' ;;
+      dry_restore) printf 'dry-run: would restore the indexer' ;;
+      dry_restore_snap) printf '%s' 'dry-run: restore snapshot %s (allowed keys/units only)' ;;
+      dry_restore_defaults) printf 'dry-run: no snapshot; Ubuntu defaults + unmask' ;;
+      *) printf '%s' "$key" ;;
+    esac
+  fi
+}
+
+tf() {
+  local key="$1"
+  shift
+  local fmt
+  fmt="$(t "$key")"
+  # shellcheck disable=SC2059
+  printf -- "$fmt" "$@"
+}
+
+usage() { t usage; }
+
+read_version() {
+  local dir f
+  dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for f in "$dir/VERSION" "/usr/share/doc/disable-tracker/VERSION"; do
+    if [[ -r "$f" ]]; then
+      tr -d '[:space:]' <"$f"
+      printf '\n'
+      return 0
+    fi
+  done
+  printf 'unknown\n'
+}
+
+cmd_version() {
+  printf '%s %s\n' "$SCRIPT_NAME" "$(read_version)"
+}
+
+DRY_RUN=0
+ASSUME_YES=0
+GLOBAL_MASK=0
+
+confirm() {
+  local prompt="$1" ans
+  if [[ "$ASSUME_YES" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
+    return 0
+  fi
+  printf '%s %s ' "$prompt" "$(t hint_yes_no)"
+  read -r ans || return 1
+  [[ "$ans" == "s" || "$ans" == "S" || "$ans" == "y" || "$ans" == "Y" ]]
+}
+
+cmd_status() {
+  local u
+  echo "snapshot: $([[ -f $SNAPSHOT_FILE ]] && echo "$SNAPSHOT_FILE" || t none)"
+  for u in "${PRIMARY_UNITS[@]}"; do
+    if unit_exists "$u"; then
+      printf '  %-32s user_masked=%s global_masked=%s\n' "$u" \
+        "$(is_user_masked "$u" && t yes || t no)" \
+        "$(is_global_masked "$u" && t yes || t no)"
+    else
+      printf '  %-32s %s\n' "$u" "$(t missing_unit)"
+    fi
+  done
+  if already_neutralized; then
+    t status_off; echo
+  else
+    t status_on; echo
+  fi
+}
+
+schema_has_key() {
+  local schema="$1" key="$2"
+  gsettings list-schemas 2>/dev/null | grep -qxF "$schema" || return 1
+  gsettings list-keys "$schema" 2>/dev/null | grep -qxF "$key" || return 1
+  return 0
+}
+
+# gsettings tolerante: ignora schema/key inexistentes
+gs_set() {
+  local schema="$1" key="$2" value="$3"
+  schema_has_key "$schema" "$key" || return 0
+  if gsettings set "$schema" "$key" "$value" 2>/dev/null; then
+    log "gsettings $schema $key = $value"
+  else
+    warn "$(tf gs_set_fail "$schema" "$key")"
+  fi
+}
+
+gs_reset() {
+  local schema="$1" key="$2"
+  schema_has_key "$schema" "$key" || return 0
+  if gsettings reset "$schema" "$key" 2>/dev/null; then
+    log "gsettings reset $schema $key"
+  else
+    warn "$(tf gs_reset_fail "$schema" "$key")"
+  fi
+}
+
+# Keys que toca el disable (solo se snapshotean/restauran si existen).
+GS_KEYS=(
+  org.freedesktop.Tracker3.Miner.Files:initial-sleep
+  org.freedesktop.Tracker3.Miner.Files:enable-monitors
+  org.freedesktop.Tracker3.Miner.Files:throttle
+  org.freedesktop.Tracker3.Miner.Files:index-on-battery
+  org.freedesktop.Tracker3.Miner.Files:index-on-battery-first-time
+  org.freedesktop.Tracker3.Miner.Files:index-removable-devices
+  org.freedesktop.Tracker3.Miner.Files:index-optical-discs
+  org.freedesktop.Tracker3.Miner.Files:low-disk-space-limit
+  org.freedesktop.Tracker3.Miner.Files:index-recursive-directories
+  org.freedesktop.Tracker3.Miner.Files:index-single-directories
+  org.freedesktop.Tracker3.Miner.Files:ignored-directories
+  org.freedesktop.Tracker3.Miner.Files:ignored-directories-with-content
+  org.freedesktop.Tracker3.Miner.Files:ignored-files
+  org.freedesktop.Tracker3.Miner.Files:crawling-interval
+  org.freedesktop.Tracker3.Miner.Files:removable-days-threshold
+  org.freedesktop.Tracker3.Miner.Files:index-applications
+  org.freedesktop.Tracker3.FTS:enable-stemmer
+  org.freedesktop.Tracker3.FTS:enable-unaccent
+  org.freedesktop.Tracker3.FTS:ignore-numbers
+  org.freedesktop.Tracker3.FTS:ignore-stop-words
+  org.freedesktop.Tracker3.Extract:max-bytes
+  org.freedesktop.Tracker3.Extract:text-allowlist
+  org.freedesktop.Tracker3.Extract:wait-for-miner-fs
+  org.freedesktop.Tracker.Miner.Files:initial-sleep
+  org.freedesktop.Tracker.Miner.Files:enable-monitors
+  org.freedesktop.Tracker.Miner.Files:throttle
+  org.freedesktop.Tracker.Miner.Files:index-on-battery
+  org.freedesktop.Tracker.Miner.Files:index-on-battery-first-time
+  org.freedesktop.Tracker.Miner.Files:index-removable-devices
+  org.freedesktop.Tracker.Miner.Files:index-optical-discs
+  org.freedesktop.Tracker.Miner.Files:low-disk-space-limit
+  org.freedesktop.Tracker.Miner.Files:index-recursive-directories
+  org.freedesktop.Tracker.Miner.Files:index-single-directories
+  org.freedesktop.Tracker.Miner.Files:ignored-directories
+  org.freedesktop.Tracker.Miner.Files:ignored-directories-with-content
+  org.freedesktop.Tracker.Miner.Files:ignored-files
+  org.freedesktop.Tracker.Miner.Files:crawling-interval
+  org.freedesktop.Tracker.Miner.Files:removable-days-threshold
+  org.freedesktop.Tracker.Miner.Files:index-applications
+  org.freedesktop.Tracker.FTS:enable-stemmer
+  org.freedesktop.Tracker.FTS:enable-unaccent
+  org.freedesktop.Tracker.FTS:ignore-numbers
+  org.freedesktop.Tracker.FTS:ignore-stop-words
+  org.freedesktop.Tracker.Extract:max-bytes
+  org.freedesktop.Tracker.Extract:wait-for-miner-fs
+  org.gnome.desktop.search-providers:disabled
+  org.gnome.desktop.search-providers:enabled
+  org.gnome.desktop.search-providers:disable-external
+)
+
+USER_UNITS=(
+  # LocalSearch / TinySPARQL (Ubuntu 24.10+ / 26.04)
+  localsearch-3.service
+  localsearch-control-3.service
+  localsearch-writeback-3.service
+  tinysparql-xdg-portal-3.service
+  # Tracker3 (Ubuntu 22.04–24.04; control-3 es el proxy D-Bus del miner)
+  tracker-miner-fs-3.service
+  tracker-miner-fs-control-3.service
+  tracker-extract-3.service
+  tracker-writeback-3.service
+  tracker-xdg-portal-3.service
+  tracker-miner-rss-3.service
+  # Tracker2 / nombres históricos
+  tracker-store.service
+  tracker-miner-fs.service
+  tracker-miner-rss.service
+  tracker-extract.service
+  tracker-miner-apps.service
+  tracker-writeback.service
+  tracker-miner-fs-control.service
+)
+
+ALL_MASK_UNITS=(
+  "${USER_UNITS[@]}"
+  tracker-extract.service
+  tracker-miner-apps.service
+  tracker-miner-fs.service
+  tracker-miner-fs-3.service
+  tracker-miner-rss.service
+  tracker-store.service
+  tracker-writeback.service
+  tracker-xdg-portal-3.service
+)
+
+PRIMARY_UNITS=(
+  localsearch-3.service
+  tracker-miner-fs-3.service
+  tracker-miner-fs.service
+  tracker-store.service
+)
+
+user_unit_dir() {
+  printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+}
+
+is_user_masked() {
+  local u="$1" p
+  p="$(user_unit_dir)/$u"
+  if [[ -L "$p" && "$(readlink "$p")" == /dev/null ]]; then
+    return 0
+  fi
+  [[ "$(systemctl --user is-enabled "$u" 2>/dev/null || true)" == masked ]]
+}
+
+is_global_masked() {
+  local u="$1" p="/etc/systemd/user/$1"
+  [[ -L "$p" && "$(readlink "$p")" == /dev/null ]]
+}
+
+unit_exists() {
+  local u="$1"
+  systemctl --user cat "$u" >/dev/null 2>&1
+}
+
+already_neutralized() {
+  local u found=0
+  for u in "${PRIMARY_UNITS[@]}"; do
+    if unit_exists "$u" || is_global_masked "$u"; then
+      found=1
+      if is_global_masked "$u"; then
+        continue
+      fi
+      if unit_exists "$u" && is_user_masked "$u"; then
+        continue
+      fi
+      return 1
+    fi
+  done
+  [[ "$found" -eq 1 ]]
+}
+
+gs_key_allowed() {
+  local schema="$1" key="$2" item
+  for item in "${GS_KEYS[@]}"; do
+    [[ "$item" == "${schema}:${key}" ]] && return 0
+  done
+  return 1
+}
+
+unit_allowed() {
+  local u="$1" item
+  for item in "${ALL_MASK_UNITS[@]}"; do
+    [[ "$item" == "$u" ]] && return 0
+  done
+  return 1
+}
+
+path_is_safe_cache() {
+  local d="$1" root
+  [[ -n "$d" && "$d" != "/" ]] || return 1
+  [[ "$d" != *..* ]] || return 1
+  [[ -L "$d" ]] && return 1
+  for root in \
+    "$HOME/.cache" \
+    "$HOME/.local/share" \
+    "${XDG_CACHE_HOME:-$HOME/.cache}" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}"
+  do
+    [[ "$d" == "$root"/* ]] && return 0
+  done
+  return 1
+}
+
+save_snapshot() {
+  local tmp schema key value u
+  mkdir -p "$STATE_DIR" || {
+    warn "$(tf mkdir_fail "$STATE_DIR")"
+    return 1
+  }
+  chmod 700 "$STATE_DIR" 2>/dev/null || true
+  tmp="$(mktemp "$STATE_DIR/pre-disable.XXXXXX")" || return 1
+  {
+    printf '# disable-tracker snapshot v1\n'
+    printf '# created: %s\n' "$(date '+%d/%m/%Y %H:%M')"
+    for schema_key in "${GS_KEYS[@]}"; do
+      schema="${schema_key%%:*}"
+      key="${schema_key#*:}"
+      schema_has_key "$schema" "$key" || continue
+      value="$(gsettings get "$schema" "$key" 2>/dev/null || true)"
+      [[ -n "$value" ]] || continue
+      printf 'gs\t%s\t%s\t%s\n' "$schema" "$key" "$value"
+    done
+    for u in "${ALL_MASK_UNITS[@]}"; do
+      if is_user_masked "$u"; then
+        printf 'user_masked\t%s\t1\n' "$u"
+      else
+        printf 'user_masked\t%s\t0\n' "$u"
+      fi
+      if is_global_masked "$u"; then
+        printf 'global_masked\t%s\t1\n' "$u"
+      else
+        printf 'global_masked\t%s\t0\n' "$u"
+      fi
+    done
+  } >"$tmp"
+  mv -f "$tmp" "$SNAPSHOT_FILE"
+  chmod 600 "$SNAPSHOT_FILE" 2>/dev/null || true
+  log "$(tf snap_saved "$SNAPSHOT_FILE")"
+}
+
+maybe_save_snapshot() {
+  if [[ -f "$SNAPSHOT_FILE" ]]; then
+    log "$(tf snap_keep "$SNAPSHOT_FILE")"
+    return 0
+  fi
+  if already_neutralized; then
+    warn "$(t snap_missing_neutral)"
+    return 0
+  fi
+  save_snapshot
+}
+
+stop_user_unit() {
+  local u="$1"
+  systemctl --user stop "$u" 2>/dev/null || true
+  systemctl --user disable "$u" 2>/dev/null || true
+}
+
+mask_user() {
+  local u="$1"
+  if systemctl --user mask "$u" 2>/dev/null; then
+    log "masked --user $u"
+  fi
+}
+
+run_sudo() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    "$@"
+    return $?
+  fi
+  if ! have_cmd sudo; then
+    warn "$(t need_sudo_global)"
+    return 1
+  fi
+  if [[ -t 0 ]]; then
+    sudo "$@"
+    return $?
+  fi
+  if sudo -n "$@"; then
+    return 0
+  fi
+  warn "$(t sudo_no_tty)"
+  return 1
+}
+
+mask_global() {
+  local u="$1"
+  if run_sudo systemctl --global mask "$u" 2>/dev/null; then
+    log "masked --global $u"
+  fi
+}
+
+unmask_user() {
+  local u="$1" p
+  if systemctl --user unmask "$u" 2>/dev/null; then
+    log "unmasked --user $u"
+  fi
+  p="$(user_unit_dir)/${u}"
+  if [[ -L "$p" && "$(readlink "$p")" == /dev/null ]]; then
+    rm -f "$p" 2>/dev/null || true
+  fi
+}
+
+unmask_global() {
+  local u="$1"
+  if [[ "$(id -u)" -eq 0 ]]; then
+    systemctl --global unmask "$u" 2>/dev/null && log "unmasked --global $u" || true
+    return 0
+  fi
+  if have_cmd sudo; then
+    run_sudo systemctl --global unmask "$u" 2>/dev/null && log "unmasked --global $u" || true
+  else
+    systemctl --global unmask "$u" 2>/dev/null && log "unmasked --global $u" || true
+  fi
+}
+
+apply_gsettings_disable() {
+  # Miner.Files (Tracker3 / LocalSearch)
+  gs_set org.freedesktop.Tracker3.Miner.Files initial-sleep 1000
+  gs_set org.freedesktop.Tracker3.Miner.Files enable-monitors false
+  gs_set org.freedesktop.Tracker3.Miner.Files throttle 20
+  gs_set org.freedesktop.Tracker3.Miner.Files index-on-battery false
+  gs_set org.freedesktop.Tracker3.Miner.Files index-on-battery-first-time false
+  gs_set org.freedesktop.Tracker3.Miner.Files index-removable-devices false
+  gs_set org.freedesktop.Tracker3.Miner.Files index-optical-discs false
+  gs_set org.freedesktop.Tracker3.Miner.Files low-disk-space-limit 100
+  gs_set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "['nonexistentdir1']"
+  gs_set org.freedesktop.Tracker3.Miner.Files index-single-directories "['nonexistentdir2']"
+  gs_set org.freedesktop.Tracker3.Miner.Files ignored-directories "['*']"
+  gs_set org.freedesktop.Tracker3.Miner.Files ignored-directories-with-content "['*', '*.*', '.*']"
+  gs_set org.freedesktop.Tracker3.Miner.Files ignored-files "['*', '*.*', '.*']"
+  gs_set org.freedesktop.Tracker3.Miner.Files crawling-interval -2
+  gs_set org.freedesktop.Tracker3.Miner.Files removable-days-threshold 1
+  gs_set org.freedesktop.Tracker3.Miner.Files index-applications false
+
+  gs_set org.freedesktop.Tracker3.FTS enable-stemmer false
+  gs_set org.freedesktop.Tracker3.FTS enable-unaccent false
+  gs_set org.freedesktop.Tracker3.FTS ignore-numbers true
+  gs_set org.freedesktop.Tracker3.FTS ignore-stop-words true
+
+  gs_set org.freedesktop.Tracker3.Extract max-bytes 0
+  gs_set org.freedesktop.Tracker3.Extract text-allowlist '[]'
+  gs_set org.freedesktop.Tracker3.Extract wait-for-miner-fs true
+
+  # Schemas Tracker2 / legacy
+  gs_set org.freedesktop.Tracker.Miner.Files initial-sleep 1000
+  gs_set org.freedesktop.Tracker.Miner.Files enable-monitors false
+  gs_set org.freedesktop.Tracker.Miner.Files throttle 20
+  gs_set org.freedesktop.Tracker.Miner.Files index-on-battery false
+  gs_set org.freedesktop.Tracker.Miner.Files index-on-battery-first-time false
+  gs_set org.freedesktop.Tracker.Miner.Files index-removable-devices false
+  gs_set org.freedesktop.Tracker.Miner.Files index-optical-discs false
+  gs_set org.freedesktop.Tracker.Miner.Files low-disk-space-limit 100
+  gs_set org.freedesktop.Tracker.Miner.Files index-recursive-directories "['nonexistentdir1']"
+  gs_set org.freedesktop.Tracker.Miner.Files index-single-directories "['nonexistentdir2']"
+  gs_set org.freedesktop.Tracker.Miner.Files ignored-directories "['*']"
+  gs_set org.freedesktop.Tracker.Miner.Files ignored-directories-with-content "['*', '*.*', '.*']"
+  gs_set org.freedesktop.Tracker.Miner.Files ignored-files "['*', '*.*', '.*']"
+  gs_set org.freedesktop.Tracker.Miner.Files crawling-interval -2
+  gs_set org.freedesktop.Tracker.Miner.Files removable-days-threshold 1
+  gs_set org.freedesktop.Tracker.Miner.Files index-applications false
+
+  gs_set org.freedesktop.Tracker.FTS enable-stemmer false
+  gs_set org.freedesktop.Tracker.FTS enable-unaccent false
+  gs_set org.freedesktop.Tracker.FTS ignore-numbers true
+  gs_set org.freedesktop.Tracker.FTS ignore-stop-words true
+
+  gs_set org.freedesktop.Tracker.Extract max-bytes 0
+  gs_set org.freedesktop.Tracker.Extract wait-for-miner-fs true
+}
+
+apply_search_providers_disable() {
+  # Solo proveedores de archivos; no se apagan Calculadora, Terminal, etc.
+  if ! gsettings list-schemas 2>/dev/null | grep -qxF org.gnome.desktop.search-providers; then
+    return 0
+  fi
+  gs_set org.gnome.desktop.search-providers disabled "['org.gnome.Nautilus.desktop', 'org.gnome.Documents.desktop']"
+}
+
+reset_indexes() {
+  if have_cmd localsearch; then
+    localsearch reset --filesystem 2>/dev/null \
+      || localsearch reset -s 2>/dev/null \
+      || warn "$(t localsearch_fail)"
+    log "$(t localsearch_ok)"
+  fi
+
+  if have_cmd tracker3; then
+    tracker3 reset -s -r 2>/dev/null || tracker3 reset --filesystem 2>/dev/null || true
+    log "$(t tracker3_reset)"
+  fi
+
+  if have_cmd tracker; then
+    tracker reset --hard 2>/dev/null || tracker reset -s -r 2>/dev/null || true
+    log "$(t tracker_reset)"
+  fi
+}
+
+kill_indexer_processes() {
+  have_cmd pkill || return 0
+  local proc
+  for proc in \
+    localsearch-3 localsearch-control-3 localsearch-writeback-3 \
+    localsearch-extractor-3 tinysparql-xdg-portal-3 \
+    tracker-miner-fs-3 tracker-miner-fs-control-3 tracker-extract-3 \
+    tracker-writeback-3 tracker-xdg-portal-3 tracker-miner-rss-3 \
+    tracker-store tracker-miner-fs tracker-miner-rss tracker-extract \
+    tracker-miner-apps tracker-writeback tracker-miner-fs-control
+  do
+    pkill -u "$(id -u)" -x "$proc" 2>/dev/null || true
+  done
+}
+
+cleanup_bad_ttracker_masks() {
+  local u
+  local BAD_UNITS=(
+    ttracker-store.service
+    ttracker-miner-fs.service
+    ttracker-miner-fs-3.service
+    ttracker-miner-rss.service
+    ttracker-extract.service
+    ttracker-miner-apps.service
+    ttracker-writeback.service
+    ttracker-xdg-portal-3.service
+  )
+  for u in "${BAD_UNITS[@]}"; do
+    systemctl --user unmask "$u" 2>/dev/null || true
+    if [[ "$GLOBAL_MASK" -eq 1 ]]; then
+      unmask_global "$u"
+    fi
+    rm -f "$(user_unit_dir)/${u}" 2>/dev/null || true
+  done
+}
+
+wipe_caches() {
+  local d
+  local CACHE_DIRS=(
+    "$HOME/.cache/tracker"
+    "$HOME/.cache/tracker3"
+    "$HOME/.cache/localsearch"
+    "$HOME/.cache/tinysparql"
+    "$HOME/.local/share/tracker"
+    "$HOME/.local/share/tracker3"
+    "$HOME/.local/share/localsearch"
+    "$HOME/.local/share/tinysparql"
+    "${XDG_CACHE_HOME:-$HOME/.cache}/tracker"
+    "${XDG_CACHE_HOME:-$HOME/.cache}/tracker3"
+    "${XDG_CACHE_HOME:-$HOME/.cache}/localsearch"
+    "${XDG_CACHE_HOME:-$HOME/.cache}/tinysparql"
+    "${XDG_DATA_HOME:-$HOME/.local/share}/tracker"
+    "${XDG_DATA_HOME:-$HOME/.local/share}/tracker3"
+    "${XDG_DATA_HOME:-$HOME/.local/share}/localsearch"
+    "${XDG_DATA_HOME:-$HOME/.local/share}/tinysparql"
+  )
+  declare -A SEEN_DIR=()
+  for d in "${CACHE_DIRS[@]}"; do
+    [[ -n "${SEEN_DIR[$d]:-}" ]] && continue
+    SEEN_DIR[$d]=1
+    if [[ -e "$d" ]]; then
+      if ! path_is_safe_cache "$d"; then
+        warn "$(tf unsafe_cache "$d")"
+        continue
+      fi
+      rm -rf -- "$d"
+      log "$(tf removed "$d")"
+    fi
+  done
+}
+
+cmd_disable() {
+  local u
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "$(t dry_disable)"
+    log "$(t dry_gs)"
+    for u in "${USER_UNITS[@]}"; do
+      log "$(tf dry_stop "$u")"
+    done
+    log "$(t dry_pkill)"
+    log "$(t dry_reset)"
+    for u in "${ALL_MASK_UNITS[@]}"; do
+      log "$(tf dry_mask "$u")"
+      if [[ "$GLOBAL_MASK" -eq 1 ]]; then
+        log "$(tf dry_mask_global "$u")"
+      fi
+    done
+    log "$(t dry_wipe)"
+    cmd_status
+    return 0
+  fi
+  if ! confirm "$(t confirm_disable)"; then
+    log "$(t cancelled)"
+    return 0
+  fi
+  if [[ "$GLOBAL_MASK" -eq 1 ]] && ! confirm "$(t confirm_global)"; then
+    log "$(t cancelled)"
+    return 0
+  fi
+  maybe_save_snapshot
+  apply_gsettings_disable
+  apply_search_providers_disable
+
+  for u in "${USER_UNITS[@]}"; do
+    stop_user_unit "$u"
+  done
+  kill_indexer_processes
+  reset_indexes
+
+  declare -A SEEN=()
+  for u in "${ALL_MASK_UNITS[@]}"; do
+    [[ -n "${SEEN[$u]:-}" ]] && continue
+    SEEN[$u]=1
+    mask_user "$u"
+    if [[ "$GLOBAL_MASK" -eq 1 ]]; then
+      mask_global "$u"
+    fi
+  done
+
+  cleanup_bad_ttracker_masks
+  wipe_caches
+  systemctl --user daemon-reload 2>/dev/null || true
+
+  log "$(t disable_done)"
+  log "$(t disable_note)"
+  log "$(tf revert_hint "$SCRIPT_NAME")"
+}
+
+restore_gsettings_defaults() {
+  local schema_key schema key
+  for schema_key in "${GS_KEYS[@]}"; do
+    schema="${schema_key%%:*}"
+    key="${schema_key#*:}"
+    gs_reset "$schema" "$key"
+  done
+}
+
+restore_units_defaults() {
+  local u
+  declare -A SEEN=()
+  for u in "${ALL_MASK_UNITS[@]}"; do
+    [[ -n "${SEEN[$u]:-}" ]] && continue
+    SEEN[$u]=1
+    unmask_global "$u"
+    unmask_user "$u"
+  done
+}
+
+start_primary_units() {
+  local u
+  for u in "${PRIMARY_UNITS[@]}"; do
+    unit_exists "$u" || continue
+    is_user_masked "$u" && continue
+    systemctl --user start "$u" 2>/dev/null || true
+  done
+}
+
+restore_from_snapshot() {
+  local kind a b c
+  declare -A WANT_USER_MASK=()
+  declare -A WANT_GLOBAL_MASK=()
+
+  while IFS=$'\t' read -r kind a b c; do
+    [[ -z "${kind:-}" || "$kind" == \#* ]] && continue
+    case "$kind" in
+      gs)
+        if gs_key_allowed "$a" "$b"; then
+          gs_set "$a" "$b" "$c"
+        else
+          warn "$(tf snap_bad_key "$a" "$b")"
+        fi
+        ;;
+      user_masked)
+        if unit_allowed "$a"; then
+          WANT_USER_MASK["$a"]="$b"
+        else
+          warn "$(tf snap_bad_unit "$a")"
+        fi
+        ;;
+      global_masked)
+        if unit_allowed "$a"; then
+          WANT_GLOBAL_MASK["$a"]="$b"
+        else
+          warn "$(tf snap_bad_unit "$a")"
+        fi
+        ;;
+    esac
+  done <"$SNAPSHOT_FILE"
+
+  local u
+  declare -A SEEN=()
+  for u in "${ALL_MASK_UNITS[@]}"; do
+    [[ -n "${SEEN[$u]:-}" ]] && continue
+    SEEN[$u]=1
+    if [[ "${WANT_GLOBAL_MASK[$u]:-0}" == 1 ]]; then
+      mask_global "$u"
+    else
+      unmask_global "$u"
+    fi
+    if [[ "${WANT_USER_MASK[$u]:-0}" == 1 ]]; then
+      mask_user "$u"
+    else
+      unmask_user "$u"
+    fi
+  done
+}
+
+cmd_restore() {
+  if ! confirm "$(t confirm_restore)"; then
+    log "$(t cancelled)"
+    return 0
+  fi
+  if [[ -f "$SNAPSHOT_FILE" ]]; then
+    log "$(tf restoring "$SNAPSHOT_FILE")"
+    restore_from_snapshot
+  else
+    warn "$(t no_snapshot)"
+    restore_gsettings_defaults
+    restore_units_defaults
+  fi
+
+  systemctl --user daemon-reload 2>/dev/null || true
+  start_primary_units
+  rm -f "$SNAPSHOT_FILE" 2>/dev/null || true
+
+  log "$(t restore_done)"
+  log "$(t restore_note)"
+}
+
+cmd="disable"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift ;;
+    -y|--yes) ASSUME_YES=1; shift ;;
+    --global) GLOBAL_MASK=1; shift ;;
+    disable|restore|enable|status|help|-h|--help|-V|--version)
+      cmd="$1"
+      shift
+      ;;
+    *)
+      warn "$(tf unknown "$1")"
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+case "$cmd" in
+  disable)
+    cmd_disable
+    ;;
+  restore|enable)
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      log "$(t dry_restore)"
+      if [[ -f "$SNAPSHOT_FILE" ]]; then
+        log "$(tf dry_restore_snap "$SNAPSHOT_FILE")"
+      else
+        log "$(t dry_restore_defaults)"
+      fi
+      cmd_status
+    else
+      cmd_restore
+    fi
+    ;;
+  status)
+    cmd_status
+    ;;
+  help|-h|--help)
+    usage
+    ;;
+  -V|--version)
+    cmd_version
+    ;;
+esac

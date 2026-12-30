@@ -1,0 +1,89 @@
+.TH DISABLE-TRACKER 1 "Diciembre 2026" "disable-tracker @VERSION@" "Órdenes de usuario"
+.SH NOMBRE
+disable-tracker \- desactiva o restaura el indexador Tracker / LocalSearch de GNOME
+.SH SINOPSIS
+.B disable-tracker
+[\fIopciones\fR]
+[\fBdisable\fR|\fBrestore\fR|\fBenable\fR|\fBstatus\fR|\fBhelp\fR]
+.SH DESCRIPCIÓN
+.B disable-tracker
+neutraliza Tracker, Tracker3, LocalSearch y TinySPARQL
+(el indexador de archivos de GNOME) para el usuario actual.
+Por defecto enmascara units de usuario, aplica gsettings restrictivos,
+detiene los daemons y borra las cachés locales del índice.
+.PP
+Sin argumentos ejecuta
+.BR disable
+y pide confirmación.
+.B restore
+(alias
+.BR enable )
+vuelve al snapshot previo, o a los defaults de Ubuntu si no hay,
+y también pide confirmación.
+.SH ÓRDENES
+.TP
+.B disable
+Desactiva el indexador. Pide confirmación salvo que se pase
+.B \-\-yes
+o
+.BR \-\-dry\-run .
+.TP
+.B restore ", " enable
+Restaura el indexador. Pide confirmación salvo que se pase
+.B \-\-yes
+o
+.BR \-\-dry\-run .
+.TP
+.B status
+Muestra la ruta del snapshot y si las units principales están masked.
+.TP
+.B help
+Muestra la ayuda.
+.SH OPCIONES
+.TP
+.B \-\-dry\-run
+Muestra las acciones sin aplicarlas.
+.TP
+.B \-y ", " \-\-yes
+No pedir confirmación.
+.TP
+.B \-\-global
+Además enmascara units para todos los usuarios. Pide
+.B sudo
+y una confirmación extra.
+.TP
+.B \-V ", " \-\-version
+Muestra la versión.
+.TP
+.B \-h ", " \-\-help
+Muestra la ayuda.
+.SH ENTORNO
+.TP
+.B UI_LANG
+Idioma de la interfaz:
+.BR auto ,
+.BR es
+o
+.BR en .
+Por defecto
+.BR auto
+(locale del sistema).
+.B DISABLE_TRACKER_LANG
+se acepta como alias.
+.SH ARCHIVOS
+.TP
+.I ~/.local/state/disable\-tracker/pre\-disable.snapshot
+Snapshot tomado antes del primer disable. Directorio
+.BR 0700 ,
+archivo
+.BR 0600 .
+Respeta
+.BR XDG_STATE_HOME .
+.SH NOTAS
+La búsqueda de archivos de Nautilus y GNOME Shell puede quedar vacía
+mientras el indexador está neutralizado. Es el comportamiento esperado.
+.B \-\-global
+afecta a todos los usuarios de la máquina.
+.SH VÉASE TAMBIÉN
+Documentación del proyecto en
+.I /usr/share/doc/disable\-tracker/ .
