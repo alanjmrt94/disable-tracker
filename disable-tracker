@@ -17,7 +17,7 @@ readonly SCRIPT_NAME="${0##*/}"
 readonly STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/disable-tracker"
 readonly SNAPSHOT_FILE="$STATE_DIR/pre-disable.snapshot"
 
-log()  { printf '[%s] %s\n' "$SCRIPT_NAME" "$*"; }
+log() { printf '[%s] %s\n' "$SCRIPT_NAME" "$*"; }
 warn() { printf '[%s] WARN: %s\n' "$SCRIPT_NAME" "$*" >&2; }
 
 have_cmd() { command -v "$1" >/dev/null 2>&1; }
@@ -26,7 +26,10 @@ detect_ui_lang() {
   local pref="${UI_LANG:-${DISABLE_TRACKER_LANG:-auto}}"
   local raw part loc=""
   case "$pref" in
-    es|en) printf '%s\n' "$pref"; return 0 ;;
+  es | en)
+    printf '%s\n' "$pref"
+    return 0
+    ;;
   esac
   for raw in "${LANGUAGE:-}" "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
     part="${raw%%:*}"
@@ -53,7 +56,8 @@ t() {
   local key="$1"
   if [[ "$UI_LANG_RESOLVED" == "es" ]]; then
     case "$key" in
-      usage) cat <<EOF
+    usage)
+      cat <<EOF
 Uso: $SCRIPT_NAME [opciones] [disable|restore|enable|status|help]
 
   (sin args) | disable   Desactiva Tracker/LocalSearch (pide confirmación).
@@ -70,58 +74,59 @@ Opciones:
 
 Idioma: UI_LANG=auto|es|en (default: auto, idioma del sistema)
 EOF
-        ;;
-      hint_yes_no) printf '[s/N]' ;;
-      yes) printf 'sí' ;;
-      no) printf 'no' ;;
-      none) printf 'ninguno' ;;
-      missing_unit) printf '(no existe)' ;;
-      status_off) printf 'estado: neutralizado' ;;
-      status_on) printf 'estado: activo o parcial' ;;
-      gs_set_fail) printf '%s' 'no se pudo setear %s %s' ;;
-      gs_reset_fail) printf '%s' 'no se pudo resetear %s %s' ;;
-      mkdir_fail) printf '%s' 'no se pudo crear %s' ;;
-      snap_saved) printf '%s' 'snapshot guardado en %s' ;;
-      snap_keep) printf '%s' 'snapshot existente; se conserva %s' ;;
-      snap_missing_neutral) printf 'el indexador ya estaba desactivado y no hay snapshot; restore usará defaults de Ubuntu' ;;
-      localsearch_fail) printf 'localsearch reset falló (¿servicio ya masked?)' ;;
-      localsearch_ok) printf 'localsearch reset OK (o omitido)' ;;
-      tracker3_reset) printf 'tracker3 reset intentado' ;;
-      tracker_reset) printf 'tracker reset intentado' ;;
-      unsafe_cache) printf '%s' 'se omite ruta de caché insegura: %s' ;;
-      removed) printf '%s' 'eliminado %s' ;;
-      dry_disable) printf 'dry-run: se desactivaría Tracker/LocalSearch/TinySPARQL' ;;
-      dry_gs) printf 'dry-run: gsettings disable + search providers' ;;
-      dry_stop) printf '%s' 'dry-run: systemctl --user stop/disable %s' ;;
-      dry_pkill) printf 'dry-run: pkill tracker/localsearch/tinysparql del usuario' ;;
-      dry_reset) printf 'dry-run: reset de índices' ;;
-      dry_mask) printf '%s' 'dry-run: mask --user %s' ;;
-      dry_mask_global) printf '%s' 'dry-run: mask --global %s (todos los usuarios)' ;;
-      need_sudo_global) printf 'hace falta sudo para mask --global' ;;
-      sudo_no_tty) printf 'sudo --global omitido: no hay TTY y sudo -n no está disponible' ;;
-      confirm_global) printf 'Esto enmascara units de Tracker para TODOS los usuarios. ¿Continuar?' ;;
-      dry_wipe) printf 'dry-run: rm -rf caches tracker/localsearch/tinysparql' ;;
-      confirm_disable) printf 'Esto desactiva el indexador de archivos de GNOME. ¿Continuar?' ;;
-      cancelled) printf 'cancelado' ;;
-      disable_done) printf 'listo. Tracker/LocalSearch/TinySPARQL neutralizados (agresivo).' ;;
-      disable_note) printf 'Nota: Nautilus/GNOME Shell search de archivos puede quedar vacío; es esperado.' ;;
-      revert_hint) printf '%s' 'Para revertir: %s restore' ;;
-      snap_bad_key) printf '%s' 'snapshot: se ignora clave no permitida %s %s' ;;
-      snap_bad_unit) printf '%s' 'snapshot: se ignora unit no permitida %s' ;;
-      confirm_restore) printf 'Esto restaura Tracker/LocalSearch (unmask y gsettings). ¿Continuar?' ;;
-      restoring) printf '%s' 'restaurando snapshot %s' ;;
-      no_snapshot) printf 'no hay snapshot; se restauran defaults de Ubuntu' ;;
-      restore_done) printf 'listo. Indexador restaurado.' ;;
-      restore_note) printf 'Nota: los índices se regeneran solos; la búsqueda de archivos puede tardar en volver.' ;;
-      unknown) printf '%s' 'comando desconocido: %s' ;;
-      dry_restore) printf 'dry-run: se restauraría el indexador' ;;
-      dry_restore_snap) printf '%s' 'dry-run: restaurar snapshot %s (solo claves/units permitidas)' ;;
-      dry_restore_defaults) printf 'dry-run: sin snapshot; defaults de Ubuntu + unmask' ;;
-      *) printf '%s' "$key" ;;
+      ;;
+    hint_yes_no) printf '[s/N]' ;;
+    yes) printf 'sí' ;;
+    no) printf 'no' ;;
+    none) printf 'ninguno' ;;
+    missing_unit) printf '(no existe)' ;;
+    status_off) printf 'estado: neutralizado' ;;
+    status_on) printf 'estado: activo o parcial' ;;
+    gs_set_fail) printf '%s' 'no se pudo setear %s %s' ;;
+    gs_reset_fail) printf '%s' 'no se pudo resetear %s %s' ;;
+    mkdir_fail) printf '%s' 'no se pudo crear %s' ;;
+    snap_saved) printf '%s' 'snapshot guardado en %s' ;;
+    snap_keep) printf '%s' 'snapshot existente; se conserva %s' ;;
+    snap_missing_neutral) printf 'el indexador ya estaba desactivado y no hay snapshot; restore usará defaults de Ubuntu' ;;
+    localsearch_fail) printf 'localsearch reset falló (¿servicio ya masked?)' ;;
+    localsearch_ok) printf 'localsearch reset OK (o omitido)' ;;
+    tracker3_reset) printf 'tracker3 reset intentado' ;;
+    tracker_reset) printf 'tracker reset intentado' ;;
+    unsafe_cache) printf '%s' 'se omite ruta de caché insegura: %s' ;;
+    removed) printf '%s' 'eliminado %s' ;;
+    dry_disable) printf 'dry-run: se desactivaría Tracker/LocalSearch/TinySPARQL' ;;
+    dry_gs) printf 'dry-run: gsettings disable + search providers' ;;
+    dry_stop) printf '%s' 'dry-run: systemctl --user stop/disable %s' ;;
+    dry_pkill) printf 'dry-run: pkill tracker/localsearch/tinysparql del usuario' ;;
+    dry_reset) printf 'dry-run: reset de índices' ;;
+    dry_mask) printf '%s' 'dry-run: mask --user %s' ;;
+    dry_mask_global) printf '%s' 'dry-run: mask --global %s (todos los usuarios)' ;;
+    need_sudo_global) printf 'hace falta sudo para mask --global' ;;
+    sudo_no_tty) printf 'sudo --global omitido: no hay TTY y sudo -n no está disponible' ;;
+    confirm_global) printf 'Esto enmascara units de Tracker para TODOS los usuarios. ¿Continuar?' ;;
+    dry_wipe) printf 'dry-run: rm -rf caches tracker/localsearch/tinysparql' ;;
+    confirm_disable) printf 'Esto desactiva el indexador de archivos de GNOME. ¿Continuar?' ;;
+    cancelled) printf 'cancelado' ;;
+    disable_done) printf 'listo. Tracker/LocalSearch/TinySPARQL neutralizados (agresivo).' ;;
+    disable_note) printf 'Nota: Nautilus/GNOME Shell search de archivos puede quedar vacío; es esperado.' ;;
+    revert_hint) printf '%s' 'Para revertir: %s restore' ;;
+    snap_bad_key) printf '%s' 'snapshot: se ignora clave no permitida %s %s' ;;
+    snap_bad_unit) printf '%s' 'snapshot: se ignora unit no permitida %s' ;;
+    confirm_restore) printf 'Esto restaura Tracker/LocalSearch (unmask y gsettings). ¿Continuar?' ;;
+    restoring) printf '%s' 'restaurando snapshot %s' ;;
+    no_snapshot) printf 'no hay snapshot; se restauran defaults de Ubuntu' ;;
+    restore_done) printf 'listo. Indexador restaurado.' ;;
+    restore_note) printf 'Nota: los índices se regeneran solos; la búsqueda de archivos puede tardar en volver.' ;;
+    unknown) printf '%s' 'comando desconocido: %s' ;;
+    dry_restore) printf 'dry-run: se restauraría el indexador' ;;
+    dry_restore_snap) printf '%s' 'dry-run: restaurar snapshot %s (solo claves/units permitidas)' ;;
+    dry_restore_defaults) printf 'dry-run: sin snapshot; defaults de Ubuntu + unmask' ;;
+    *) printf '%s' "$key" ;;
     esac
   else
     case "$key" in
-      usage) cat <<EOF
+    usage)
+      cat <<EOF
 Usage: $SCRIPT_NAME [options] [disable|restore|enable|status|help]
 
   (no args) | disable    Disable Tracker/LocalSearch (asks for confirmation).
@@ -139,54 +144,54 @@ Options:
 
 Language: UI_LANG=auto|es|en (default: auto, system language)
 EOF
-        ;;
-      hint_yes_no) printf '[y/N]' ;;
-      yes) printf 'yes' ;;
-      no) printf 'no' ;;
-      none) printf 'none' ;;
-      missing_unit) printf '(does not exist)' ;;
-      status_off) printf 'status: neutralized' ;;
-      status_on) printf 'status: active or partial' ;;
-      gs_set_fail) printf '%s' 'could not set %s %s' ;;
-      gs_reset_fail) printf '%s' 'could not reset %s %s' ;;
-      mkdir_fail) printf '%s' 'could not create %s' ;;
-      snap_saved) printf '%s' 'snapshot saved to %s' ;;
-      snap_keep) printf '%s' 'existing snapshot kept: %s' ;;
-      snap_missing_neutral) printf 'the indexer was already disabled and there is no snapshot; restore will use Ubuntu defaults' ;;
-      localsearch_fail) printf 'localsearch reset failed (service already masked?)' ;;
-      localsearch_ok) printf 'localsearch reset OK (or skipped)' ;;
-      tracker3_reset) printf 'tracker3 reset attempted' ;;
-      tracker_reset) printf 'tracker reset attempted' ;;
-      unsafe_cache) printf '%s' 'skipping unsafe cache path: %s' ;;
-      removed) printf '%s' 'removed %s' ;;
-      dry_disable) printf 'dry-run: would disable Tracker/LocalSearch/TinySPARQL' ;;
-      dry_gs) printf 'dry-run: gsettings disable + search providers' ;;
-      dry_stop) printf '%s' 'dry-run: systemctl --user stop/disable %s' ;;
-      dry_pkill) printf 'dry-run: pkill user tracker/localsearch/tinysparql' ;;
-      dry_reset) printf 'dry-run: reset indexes' ;;
-      dry_mask) printf '%s' 'dry-run: mask --user %s' ;;
-      dry_mask_global) printf '%s' 'dry-run: mask --global %s (every user)' ;;
-      need_sudo_global) printf 'sudo is required for mask --global' ;;
-      sudo_no_tty) printf 'skipped sudo --global: no TTY and sudo -n is unavailable' ;;
-      confirm_global) printf 'This masks Tracker units for EVERY user. Continue?' ;;
-      dry_wipe) printf 'dry-run: rm -rf tracker/localsearch/tinysparql caches' ;;
-      confirm_disable) printf 'This disables the GNOME file indexer. Continue?' ;;
-      cancelled) printf 'cancelled' ;;
-      disable_done) printf 'done. Tracker/LocalSearch/TinySPARQL neutralized (aggressive).' ;;
-      disable_note) printf 'Note: Nautilus/GNOME Shell file search may stay empty; that is expected.' ;;
-      revert_hint) printf '%s' 'To revert: %s restore' ;;
-      snap_bad_key) printf '%s' 'snapshot: ignoring disallowed key %s %s' ;;
-      snap_bad_unit) printf '%s' 'snapshot: ignoring disallowed unit %s' ;;
-      confirm_restore) printf 'This restores Tracker/LocalSearch (unmask and gsettings). Continue?' ;;
-      restoring) printf '%s' 'restoring snapshot %s' ;;
-      no_snapshot) printf 'no snapshot; restoring Ubuntu defaults' ;;
-      restore_done) printf 'done. Indexer restored.' ;;
-      restore_note) printf 'Note: indexes rebuild themselves; file search may take a while to return.' ;;
-      unknown) printf '%s' 'unknown command: %s' ;;
-      dry_restore) printf 'dry-run: would restore the indexer' ;;
-      dry_restore_snap) printf '%s' 'dry-run: restore snapshot %s (allowed keys/units only)' ;;
-      dry_restore_defaults) printf 'dry-run: no snapshot; Ubuntu defaults + unmask' ;;
-      *) printf '%s' "$key" ;;
+      ;;
+    hint_yes_no) printf '[y/N]' ;;
+    yes) printf 'yes' ;;
+    no) printf 'no' ;;
+    none) printf 'none' ;;
+    missing_unit) printf '(does not exist)' ;;
+    status_off) printf 'status: neutralized' ;;
+    status_on) printf 'status: active or partial' ;;
+    gs_set_fail) printf '%s' 'could not set %s %s' ;;
+    gs_reset_fail) printf '%s' 'could not reset %s %s' ;;
+    mkdir_fail) printf '%s' 'could not create %s' ;;
+    snap_saved) printf '%s' 'snapshot saved to %s' ;;
+    snap_keep) printf '%s' 'existing snapshot kept: %s' ;;
+    snap_missing_neutral) printf 'the indexer was already disabled and there is no snapshot; restore will use Ubuntu defaults' ;;
+    localsearch_fail) printf 'localsearch reset failed (service already masked?)' ;;
+    localsearch_ok) printf 'localsearch reset OK (or skipped)' ;;
+    tracker3_reset) printf 'tracker3 reset attempted' ;;
+    tracker_reset) printf 'tracker reset attempted' ;;
+    unsafe_cache) printf '%s' 'skipping unsafe cache path: %s' ;;
+    removed) printf '%s' 'removed %s' ;;
+    dry_disable) printf 'dry-run: would disable Tracker/LocalSearch/TinySPARQL' ;;
+    dry_gs) printf 'dry-run: gsettings disable + search providers' ;;
+    dry_stop) printf '%s' 'dry-run: systemctl --user stop/disable %s' ;;
+    dry_pkill) printf 'dry-run: pkill user tracker/localsearch/tinysparql' ;;
+    dry_reset) printf 'dry-run: reset indexes' ;;
+    dry_mask) printf '%s' 'dry-run: mask --user %s' ;;
+    dry_mask_global) printf '%s' 'dry-run: mask --global %s (every user)' ;;
+    need_sudo_global) printf 'sudo is required for mask --global' ;;
+    sudo_no_tty) printf 'skipped sudo --global: no TTY and sudo -n is unavailable' ;;
+    confirm_global) printf 'This masks Tracker units for EVERY user. Continue?' ;;
+    dry_wipe) printf 'dry-run: rm -rf tracker/localsearch/tinysparql caches' ;;
+    confirm_disable) printf 'This disables the GNOME file indexer. Continue?' ;;
+    cancelled) printf 'cancelled' ;;
+    disable_done) printf 'done. Tracker/LocalSearch/TinySPARQL neutralized (aggressive).' ;;
+    disable_note) printf 'Note: Nautilus/GNOME Shell file search may stay empty; that is expected.' ;;
+    revert_hint) printf '%s' 'To revert: %s restore' ;;
+    snap_bad_key) printf '%s' 'snapshot: ignoring disallowed key %s %s' ;;
+    snap_bad_unit) printf '%s' 'snapshot: ignoring disallowed unit %s' ;;
+    confirm_restore) printf 'This restores Tracker/LocalSearch (unmask and gsettings). Continue?' ;;
+    restoring) printf '%s' 'restoring snapshot %s' ;;
+    no_snapshot) printf 'no snapshot; restoring Ubuntu defaults' ;;
+    restore_done) printf 'done. Indexer restored.' ;;
+    restore_note) printf 'Note: indexes rebuild themselves; file search may take a while to return.' ;;
+    unknown) printf '%s' 'unknown command: %s' ;;
+    dry_restore) printf 'dry-run: would restore the indexer' ;;
+    dry_restore_snap) printf '%s' 'dry-run: restore snapshot %s (allowed keys/units only)' ;;
+    dry_restore_defaults) printf 'dry-run: no snapshot; Ubuntu defaults + unmask' ;;
+    *) printf '%s' "$key" ;;
     esac
   fi
 }
@@ -209,8 +214,7 @@ read_version() {
   for f in \
     "$dir/VERSION" \
     "$prefix/share/doc/disable-tracker/VERSION" \
-    "/usr/share/doc/disable-tracker/VERSION"
-  do
+    "/usr/share/doc/disable-tracker/VERSION"; do
     if [[ -r "$f" ]]; then
       tr -d '[:space:]' <"$f"
       printf '\n'
@@ -251,9 +255,11 @@ cmd_status() {
     fi
   done
   if already_neutralized; then
-    t status_off; echo
+    t status_off
+    echo
   else
-    t status_on; echo
+    t status_on
+    echo
   fi
 }
 
@@ -444,8 +450,7 @@ path_is_safe_cache() {
     "$HOME/.cache" \
     "$HOME/.local/share" \
     "${XDG_CACHE_HOME:-$HOME/.cache}" \
-    "${XDG_DATA_HOME:-$HOME/.local/share}"
-  do
+    "${XDG_DATA_HOME:-$HOME/.local/share}"; do
     [[ "$d" == "$root"/* ]] && return 0
   done
   return 1
@@ -629,9 +634,9 @@ apply_search_providers_disable() {
 
 reset_indexes() {
   if have_cmd localsearch; then
-    localsearch reset --filesystem 2>/dev/null \
-      || localsearch reset -s 2>/dev/null \
-      || warn "$(t localsearch_fail)"
+    localsearch reset --filesystem 2>/dev/null ||
+      localsearch reset -s 2>/dev/null ||
+      warn "$(t localsearch_fail)"
     log "$(t localsearch_ok)"
   fi
 
@@ -655,8 +660,7 @@ kill_indexer_processes() {
     tracker-miner-fs-3 tracker-miner-fs-control-3 tracker-extract-3 \
     tracker-writeback-3 tracker-xdg-portal-3 tracker-miner-rss-3 \
     tracker-store tracker-miner-fs tracker-miner-rss tracker-extract \
-    tracker-miner-apps tracker-writeback tracker-miner-fs-control
-  do
+    tracker-miner-apps tracker-writeback tracker-miner-fs-control; do
     pkill -u "$(id -u)" -x "$proc" 2>/dev/null || true
   done
 }
@@ -811,27 +815,27 @@ restore_from_snapshot() {
   while IFS=$'\t' read -r kind a b c; do
     [[ -z "${kind:-}" || "$kind" == \#* ]] && continue
     case "$kind" in
-      gs)
-        if gs_key_allowed "$a" "$b"; then
-          gs_set "$a" "$b" "$c"
-        else
-          warn "$(tf snap_bad_key "$a" "$b")"
-        fi
-        ;;
-      user_masked)
-        if unit_allowed "$a"; then
-          WANT_USER_MASK["$a"]="$b"
-        else
-          warn "$(tf snap_bad_unit "$a")"
-        fi
-        ;;
-      global_masked)
-        if unit_allowed "$a"; then
-          WANT_GLOBAL_MASK["$a"]="$b"
-        else
-          warn "$(tf snap_bad_unit "$a")"
-        fi
-        ;;
+    gs)
+      if gs_key_allowed "$a" "$b"; then
+        gs_set "$a" "$b" "$c"
+      else
+        warn "$(tf snap_bad_key "$a" "$b")"
+      fi
+      ;;
+    user_masked)
+      if unit_allowed "$a"; then
+        WANT_USER_MASK["$a"]="$b"
+      else
+        warn "$(tf snap_bad_unit "$a")"
+      fi
+      ;;
+    global_masked)
+      if unit_allowed "$a"; then
+        WANT_GLOBAL_MASK["$a"]="$b"
+      else
+        warn "$(tf snap_bad_unit "$a")"
+      fi
+      ;;
     esac
   done <"$SNAPSHOT_FILE"
 
@@ -878,45 +882,54 @@ cmd_restore() {
 cmd="disable"
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --dry-run) DRY_RUN=1; shift ;;
-    -y|--yes) ASSUME_YES=1; shift ;;
-    --global) GLOBAL_MASK=1; shift ;;
-    disable|restore|enable|status|help|-h|--help|-V|--version)
-      cmd="$1"
-      shift
-      ;;
-    *)
-      warn "$(tf unknown "$1")"
-      usage >&2
-      exit 1
-      ;;
+  --dry-run)
+    DRY_RUN=1
+    shift
+    ;;
+  -y | --yes)
+    ASSUME_YES=1
+    shift
+    ;;
+  --global)
+    GLOBAL_MASK=1
+    shift
+    ;;
+  disable | restore | enable | status | help | -h | --help | -V | --version)
+    cmd="$1"
+    shift
+    ;;
+  *)
+    warn "$(tf unknown "$1")"
+    usage >&2
+    exit 1
+    ;;
   esac
 done
 
 case "$cmd" in
-  disable)
-    cmd_disable
-    ;;
-  restore|enable)
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-      log "$(t dry_restore)"
-      if [[ -f "$SNAPSHOT_FILE" ]]; then
-        log "$(tf dry_restore_snap "$SNAPSHOT_FILE")"
-      else
-        log "$(t dry_restore_defaults)"
-      fi
-      cmd_status
+disable)
+  cmd_disable
+  ;;
+restore | enable)
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "$(t dry_restore)"
+    if [[ -f "$SNAPSHOT_FILE" ]]; then
+      log "$(tf dry_restore_snap "$SNAPSHOT_FILE")"
     else
-      cmd_restore
+      log "$(t dry_restore_defaults)"
     fi
-    ;;
-  status)
     cmd_status
-    ;;
-  help|-h|--help)
-    usage
-    ;;
-  -V|--version)
-    cmd_version
-    ;;
+  else
+    cmd_restore
+  fi
+  ;;
+status)
+  cmd_status
+  ;;
+help | -h | --help)
+  usage
+  ;;
+-V | --version)
+  cmd_version
+  ;;
 esac

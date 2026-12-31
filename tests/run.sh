@@ -10,7 +10,10 @@ VERSION="$(tr -d '[:space:]' <"$ROOT_DIR/VERSION")"
 fail=0
 
 pass() { printf 'ok  %s\n' "$1"; }
-bad()  { printf 'FAIL %s\n' "$1"; fail=1; }
+bad() {
+  printf 'FAIL %s\n' "$1"
+  fail=1
+}
 
 assert_eq() {
   local name="$1" got="$2" want="$3"

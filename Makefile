@@ -2,7 +2,7 @@
 
 PACKAGE_NAME = disable-tracker
 VERSION := $(shell cat VERSION 2>/dev/null || echo 0.1.0)
-DEB_VERSION = 1
+DEB_VERSION = 2
 FULL_VERSION = $(VERSION)-$(DEB_VERSION)
 
 # PPA / firma. Opcional: export SHARED_KEYS=/path/to/local-keys-dir
@@ -66,7 +66,7 @@ install-system:
 		> $(DESTDIR)$(PREFIX)/share/man/es/man1/disable-tracker.1
 	chmod 644 $(DESTDIR)$(PREFIX)/share/man/man1/disable-tracker.1 \
 		$(DESTDIR)$(PREFIX)/share/man/es/man1/disable-tracker.1
-	install -m 644 README.md README-es.md LICENSE CHANGELOG.md VERSION \
+	install -m 644 README.md README-es.md LICENSE CHANGELOG.md CHANGELOG-es.md VERSION \
 		$(DESTDIR)$(PREFIX)/share/doc/$(PACKAGE_NAME)/
 
 install: install-system

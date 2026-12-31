@@ -1,33 +1,37 @@
 # Changelog
 
+Spanish notes: [CHANGELOG-es.md](CHANGELOG-es.md).
+
 ## 0.2.3 — 2026-12-30
 
-- `--version` también lee `VERSION` desde `$prefix/share/doc/disable-tracker/VERSION`.
-- Publicado en el PPA `ubuntu-tools`.
+- `--version` also reads `VERSION` from `$prefix/share/doc/disable-tracker/VERSION`.
+- Published on the `ubuntu-tools` PPA.
+- Next local packaging: `debhelper-compat` 13 by default and 12 only on the Focal source (`0.2.3-2`). Not uploaded yet.
+- Release notes: English in `CHANGELOG.md`, Spanish in `CHANGELOG-es.md`.
 
 ## 0.2.2 — 2026-12-30
 
-- Los logs y el dry-run interpolan nombres de units, rutas y el argumento desconocido.
+- Logs and dry-run interpolate unit names, paths and the unknown argument.
 - `--version` / `-V`.
-- Man pages en inglés y español.
-- Tests de CLI que no mutan el host (`make check`).
-- Makefile con targets Debian/PPA (`deb`, `deb-src`, `sign`, `ppa-series`). Sin upload.
+- Man pages in English and Spanish.
+- CLI tests that do not mutate the host (`make check`).
+- Makefile with Debian/PPA targets (`deb`, `deb-src`, `sign`, `ppa-series`). No upload.
 
 ## 0.2.1 — 2026-12-29
 
-- `disable` enmascara solo `--user` por defecto. `--global` afecta a todos los usuarios y pide confirmación extra.
-- `pkill -x` con nombres de proceso concretos; ya no usa `-f` amplio.
-- Solo se desactivan search providers de archivos (Nautilus / Documents).
-- Snapshot en directorio `0700` y archivo `0600`.
-- `sudo -n` si no hay TTY. Depends: `procps`; Recommends: `sudo`.
-- Help y README: `restore` también pide confirmación.
+- `disable` masks `--user` only by default. `--global` affects every user and asks for extra confirmation.
+- `pkill -x` with concrete process names; no longer uses a broad `-f`.
+- Only file search providers are disabled (Nautilus / Documents).
+- Snapshot in a `0700` directory and a `0600` file.
+- `sudo -n` if there is no TTY. Depends: `procps`; Recommends: `sudo`.
+- Help and README: `restore` also asks for confirmation.
 
 ## 0.2.0 — 2026-12-28
 
-- `disable` pide confirmación; `--yes`, `--dry-run` y `status`.
-- Depends: gsettings (`libglib2.0-bin`) y systemd.
+- `disable` asks for confirmation; `--yes`, `--dry-run` and `status`.
+- Depends: gsettings (`libglib2.0-bin`) and systemd.
 
 ## 0.1.0 — 2026-12-24
 
-- Esqueleto de repo: script existente, README, Makefile y debian stub.
-- Todavía no publicado en el PPA.
+- Repo skeleton: existing script, README, Makefile and debian stub.
+- Not published on the PPA yet.
